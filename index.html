@@ -1,0 +1,39 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Rain Canon</title><style>
+body{margin:0;background:#efecfb;color:#211e46;font:17px/1.45 system-ui}main{display:grid;grid-template-columns:260px 1fr;gap:26px;margin:auto;max-width:1230px;padding:22px}h1{font:44px Georgia;margin:0}button,input{font:inherit;accent-color:#5e46ab}button{cursor:pointer;padding:11px;border:1px solid #716ba1;border-radius:7px;background:white;color:inherit}button:hover{border-color:#211e46}aside>button{width:100%;margin-top:10px}#play{background:#211e46;color:white}label{display:block;margin:14px 0}input{width:100%}#stage{position:relative;align-self:start;touch-action:none;cursor:crosshair}svg{width:100%;display:block;border-radius:12px}nav{display:flex;gap:6px}nav button{flex:1}small{display:block;margin-top:16px}#keys{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;margin-top:10px}#keys button{padding:6px 0}#keys button.on{background:#ff9079}#keys button.echo{box-shadow:inset 0 -6px #7452da}footer{margin-top:16px}@media(max-width:800px){main{display:flex;flex-direction:column;padding:14px;gap:12px}aside{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center}h1{font-size:29px}aside p{grid-column:span 2;margin:0}label,aside>button{margin:0}#keys button{font-size:14px}}@media print{aside,footer,#keys{display:none}main{display:block}}
+</style>
+<main><aside><h1>Rain Canon</h1><nav><button id="prev" aria-label="Previous seed">−</button><button id="seed" title="Restore this skyline"></button><button id="next" aria-label="Next seed">+</button></nav>
+<p>Draw across the city. Tall roofs sing higher. Pull a roof down to the street for silence.</p>
+<label>Tempo <output id="tempo"></output><input id="bpm" type=range min=60 max=180 value=112></label><label>Echo delay <output id="delay"></output><input id="lag" type=range min=1 max=8 value=4></label>
+<button id="play">Play both voices</button><button id="save">Save score · SVG</button><button onclick="print()">Print score</button><button id="clear">Clear skyline</button>
+</aside><section><div id="stage"></div><div id="keys"></div><footer>Each button raises one roof. After 10 it becomes a rest. During playback, coral marks the lead and violet marks the echo. Editing stops playback. Select the seed number to restore the city.</footer></section></main>
+<script src="model.js"></script><script>
+const E=id=>document.getElementById(id),num=id=>+E(id).value
+let seed=27,row,ac,timer,active=false,nodes=[]
+function stop(){nodes.forEach(n=>n.stop());nodes=[];clearInterval(timer);active=false;E('play').textContent='Play both voices';for(let b of E('keys').children)b.className=''}
+function render(){
+ stop();E('tempo').value=num('bpm')+' bpm';E('delay').value=num('lag')+' beats';E('seed').textContent=seed
+ E('stage').innerHTML=picture(row,num('lag'),num('bpm'))
+ row.forEach((n,i)=>{let b=E('keys').children[i];b.textContent=n||'–';b.setAttribute('aria-label','Beat '+(i+1)+', '+(n?'level '+n:'rest'))})
+}
+function init(delta){seed=Math.max(1,seed+delta);row=sky(seed);render()}
+for(let i=0;i<24;i++){let b=document.createElement('button');b.onclick=()=>{row[i]=(row[i]+1)%11;render()};E('keys').append(b)}
+E('prev').onclick=()=>init(-1);E('next').onclick=()=>init(1);E('seed').onclick=()=>init(0);E('clear').onclick=()=>{row.fill(0);render()}
+E('bpm').oninput=E('lag').oninput=render
+function paint(e){let r=E('stage').getBoundingClientRect(),x=Math.floor(((e.clientX-r.left)*1200/r.width-24)/48),y=Math.round((634-(e.clientY-r.top)*800/r.height)/48);if(x>=0&&x<24){row[x]=Math.max(0,Math.min(10,y));render()}}
+E('stage').onpointerdown=e=>{E('stage').setPointerCapture(e.pointerId);paint(e)}
+E('stage').onpointermove=e=>{if(e.buttons)paint(e)}
+E('play').onclick=async()=>{
+ if(active)return stop()
+ ac=ac||new AudioContext();await ac.resume()
+ active=true;E('play').textContent='Stop'
+ let t=ac.currentTime+.06,beat=60/num('bpm'),lag=num('lag')
+ for(let {hz,time,echo} of song(row,lag)){
+ let o=ac.createOscillator(),g=ac.createGain(),s=t+time*beat
+ o.frequency.value=hz;o.type=echo?'sine':'triangle'
+ g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(echo?.15:.11,s+.02);g.gain.exponentialRampToValueAtTime(.0001,s+beat*1.8)
+ o.connect(g).connect(ac.destination);o.start(s);o.stop(s+beat*2);nodes.push(o)}
+ timer=setInterval(()=>{let i=Math.floor((ac.currentTime-t)/beat);Array.from(E('keys').children).forEach((b,j)=>b.className=j===i?'on':j===i-lag?'echo':'');if(i>=25+lag)stop()},35)
+}
+E('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([picture(row,num('lag'),num('bpm'))],{type:'image/svg+xml'}));a.download='Rain-Canon-'+seed+'.svg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+init(0)
+</script></html>
